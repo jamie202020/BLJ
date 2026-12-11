@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kontakt – VALTERRA Garage</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&amp;display=swap">
+    <link rel="stylesheet" href="CSS/Style.Css">
+    <script src="JS/effekte.js" defer></script>
+</head>
+<body>
+
+    <header>
+        <a href="index.html"><img src="Images/logo.png" alt="VALTERRA Garage Logo" class="logo"></a>
+        <nav>
+            <a href="index.html#fahrzeuge">Fahrzeuge</a>
+            <a href="index.html#ueber-uns">Über uns</a>
+            <a href="kontakt.html">Kontakt</a>
+        </nav>
+    </header>
+
+    <div class="folgeseite">
+        <main>
+            <section>
+                <h1>Kontakt</h1>
+                <p>Felder mit * müssen ausgefüllt werden.</p>
+
+                <form action="https://blj-ict-bz.ch/formlog/" method="post">
+                    <fieldset>
+                        <legend>Persönliche Angaben</legend>
+                        <label for="vorname">Vorname *</label>
+                        <input type="text" id="vorname" name="vorname" required>
+                        <label for="nachname">Nachname *</label>
+                        <input type="text" id="nachname" name="nachname" required>
+                        <label for="email">E-Mail *</label>
+                        <input type="email" id="email" name="email" required>
+                        <label for="telefon">Telefon</label>
+                        <input type="tel" id="telefon" name="telefon">
+                    </fieldset>
+
+                    <fieldset>
+                        <legend>Deine Anfrage</legend>
+                        <label for="thema">Thema *</label>
+                        <select id="thema" name="thema" required>
+                            <option value="">Bitte wählen</option>
+                            <option value="probefahrt">Probefahrt</option>
+                            <option value="kaufen">Auto kaufen</option>
+                            <option value="frage">Frage</option>
+                        </select>
+                        <label for="nachricht">Nachricht *</label>
+                        <textarea id="nachricht" name="nachricht" rows="5" required></textarea>
+                        <label for="datenschutz">
+                            <input type="checkbox" id="datenschutz" name="datenschutz" required>
+                            Ich habe die <a href="impressum.html#datenschutz">Datenschutzerklärung</a> gelesen. *
+                        </label>
+                    </fieldset>
+
+                    <button type="submit">Anfrage senden</button>
+                </form>
+            </section>
+        </main>
+
+        <aside>
+            <h2>Öffnungszeiten</h2>
+            <p>Mo–Fr: 9–18 Uhr<br>Sa: 10–16 Uhr</p>
+            <p><a href="kontakt.html">Probefahrt anfragen</a></p>
+        </aside>
+    </div>
+
+    <footer>
+        <img src="Images/logo-gross.png" alt="VALTERRA Garage Logo" class="footer-logo">
+        <p>Feldistrasse 5, 6010 Kriens · info@valterra.ch · 041 123 45 67</p>
+        <p><a href="kontakt.html">Kontakt</a> · <a href="impressum.html">Impressum</a> · <a href="impressum.html#datenschutz">Datenschutz</a></p>
+        <p>© 2026 VALTERRA Garage · von Jamie und Damian</p>
+    </footer>
+
+</body>
+</html>

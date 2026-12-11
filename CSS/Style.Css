@@ -1,0 +1,504 @@
+/* Farben als Variablen */
+:root {
+    --gold: #FFD700;
+    --grau: #1A1A1A;
+}
+
+/* Hintergrund: goldenes Licht wandert langsam */
+body {
+    margin: 0;
+    color: white;
+    font-family: 'Montserrat', Arial, sans-serif;
+    overflow-wrap: break-word;
+    background: radial-gradient(circle at 20% 20%, #2a2200, black 40%) fixed;
+    background-size: 200% 200%;
+    animation: licht 15s ease-in-out infinite alternate;
+}
+
+h2 {
+    color: var(--gold);
+}
+
+/* Gold-Glanz laeuft durch die grosse Ueberschrift */
+h1 {
+    background: linear-gradient(90deg, var(--gold), white, var(--gold));
+    background-size: 200% auto;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: glanz 3s linear infinite;
+}
+
+/* Goldene Linie waechst unter jeder h2-Ueberschrift */
+h2::after {
+    content: "";
+    display: block;
+    height: 3px;
+    background: var(--gold);
+    animation: linie 1.5s ease-out forwards;
+}
+
+a {
+    color: white;
+}
+
+a:hover {
+    color: var(--gold);
+}
+
+section {
+    padding: 40px 8%;
+}
+
+/* Kopfzeile: faehrt von oben herein und klebt oben wie Milchglas */
+header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.5s, box-shadow 0.5s;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    padding: 15px 8%;
+    animation: von-oben 1s ease-out;
+}
+
+nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+}
+
+/* Logos leuchten golden */
+.logo {
+    height: 45px;
+    max-width: 100%;
+    animation: leuchten 3s ease-in-out infinite;
+}
+
+.footer-logo {
+    width: 250px;
+    max-width: 100%;
+    animation: leuchten 3s ease-in-out infinite;
+}
+
+video, .karte img {
+    width: 100%;
+}
+
+.bild {
+    width: 100%;
+    max-width: 600px;
+}
+
+/* Folgeseiten: Inhalt links, Sidebar rechts */
+.folgeseite {
+    display: grid;
+    grid-template-columns: 4fr 1fr;
+    gap: 30px;
+    padding: 40px 8%;
+}
+
+.folgeseite section {
+    padding: 0;
+}
+
+main {
+    min-width: 0;
+}
+
+aside {
+    background: var(--grau);
+    padding: 20px;
+    align-self: start;
+    box-shadow: 0 0 25px rgba(255, 215, 0, 0.3);
+}
+
+/* Autos: 5 nebeneinander */
+.karten {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 20px;
+}
+
+/* Karten: goldener Lichtrand dreht sich rundherum */
+@property --winkel {
+    syntax: "<angle>";
+    initial-value: 0deg;
+    inherits: false;
+}
+
+.karte {
+    display: block;
+    color: white;
+    text-decoration: none;
+    padding: 15px;
+    border-radius: 10px;
+    border: 2px solid transparent;
+    background:
+        linear-gradient(var(--grau), var(--grau)) padding-box,
+        conic-gradient(from var(--winkel), transparent 70%, var(--gold), transparent) border-box;
+    animation: drehen 4s linear infinite;
+    transition: opacity 0.8s, transform 0.8s, box-shadow 0.4s;
+}
+
+/* Beim Darueberfahren leuchtet die Karte golden */
+.karte:hover {
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.5);
+}
+
+/* Preise pulsieren golden */
+.preis {
+    color: var(--gold);
+    animation: pulsieren 2s ease-in-out infinite;
+}
+
+/* Seiten-Knoepfe 1 2 3 */
+.seiten {
+    text-align: center;
+    margin-top: 30px;
+}
+
+.seiten a {
+    display: inline-block;
+    padding: 10px 16px;
+    border: 1px solid var(--gold);
+}
+
+.seiten .aktiv {
+    background: var(--gold);
+    color: black;
+}
+
+.seiten a:hover, button:hover {
+    box-shadow: 0 0 20px var(--gold);
+}
+
+/* Formular */
+fieldset {
+    border: 1px solid var(--gold);
+}
+
+label {
+    display: block;
+    margin-top: 10px;
+}
+
+button {
+    margin-top: 15px;
+    padding: 12px 25px;
+    background: var(--gold);
+    border: none;
+}
+
+footer {
+    text-align: center;
+    padding: 30px;
+}
+
+/* ===== Effekte fuer JavaScript (JS/effekte.js) ===== */
+
+/* Intro-Bildschirm mit Logo */
+#intro {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 30px;
+}
+
+#intro img {
+    width: 400px;
+    max-width: 80%;
+    animation: leuchten 1.5s ease-in-out infinite, zoom 2.5s ease-out;
+}
+
+#intro div {
+    width: 300px;
+    max-width: 70%;
+    height: 3px;
+    background: var(--gold);
+    animation: laden 2s ease-in-out;
+}
+
+#intro.weg {
+    pointer-events: none;
+}
+
+#intro.weg img, #intro.weg div {
+    opacity: 0;
+    transform: scale(3);
+    transition: opacity 0.8s, transform 0.8s;
+}
+
+/* Goldfunken im Hintergrund */
+#funken {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+}
+
+/* Goldenes Licht folgt der Maus */
+#mauslicht {
+    position: fixed;
+    width: 300px;
+    height: 300px;
+    margin: -150px 0 0 -150px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 215, 0, 0.15), transparent 70%);
+    pointer-events: none;
+    z-index: 50;
+}
+
+/* Goldene Fortschrittsleiste oben */
+#fortschritt {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 4px;
+    background: var(--gold);
+    box-shadow: 0 0 10px var(--gold);
+    z-index: 60;
+}
+
+/* Karten sind versteckt, bis man hinscrollt */
+.versteckt {
+    opacity: 0;
+    transform: translateY(60px) scale(0.9);
+}
+
+/* ===== Detail-Seite (auto.html) ===== */
+
+/* Auto steht auf einer Buehne mit Scheinwerfer und schwebt */
+.buehne {
+    text-align: center;
+    padding: 40px 0;
+    background: radial-gradient(ellipse at bottom, rgba(255, 215, 0, 0.35), transparent 60%);
+}
+
+.buehne img {
+    width: 100%;
+    max-width: 800px;
+    filter: drop-shadow(0 20px 25px black);
+    animation: schweben 4s ease-in-out infinite, zoom 1s ease-out;
+}
+
+.grosspreis {
+    font-size: 40px;
+    font-weight: bold;
+    text-align: center;
+}
+
+/* Vier Kaesten mit PS, km/h, 0-100 und Baujahr */
+.daten {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+    text-align: center;
+}
+
+.daten div {
+    background: var(--grau);
+    border: 1px solid var(--gold);
+    border-radius: 10px;
+    padding: 20px 5px;
+}
+
+.daten strong {
+    display: block;
+    font-size: 36px;
+    color: var(--gold);
+}
+
+/* Leistungs-Balken fuellen sich */
+.balken {
+    height: 12px;
+    background: var(--grau);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.balken div {
+    width: 0;
+    height: 100%;
+    background: linear-gradient(90deg, #8a6d00, var(--gold), white);
+    transition: width 2s ease-out;
+}
+
+/* Grosser Gold-Knopf */
+.knopf {
+    display: inline-block;
+    margin-top: 30px;
+    padding: 15px 35px;
+    background: var(--gold);
+    color: black;
+    font-weight: bold;
+    border-radius: 30px;
+    animation: pulsieren 2s ease-in-out infinite;
+}
+
+/* Am Computer: eigener Mauszeiger statt Pfeil */
+.eigener-zeiger * {
+    cursor: none;
+}
+
+/* Kopfzeile bekommt Goldrand, sobald man scrollt */
+.gescrollt {
+    border-bottom-color: var(--gold);
+    box-shadow: 0 5px 30px rgba(255, 215, 0, 0.25);
+}
+
+/* Intro: Vorhang geht in der Mitte auf */
+#intro span {
+    position: absolute;
+    top: 0;
+    width: 50%;
+    height: 100%;
+    background: black;
+    z-index: -1;
+    transition: transform 1.2s ease-in-out;
+}
+
+#intro span:first-child {
+    left: 0;
+}
+
+#intro span:last-child {
+    right: 0;
+}
+
+#intro.weg span:first-child {
+    transform: translateX(-100%);
+}
+
+#intro.weg span:last-child {
+    transform: translateX(100%);
+}
+
+/* Eigener Mauszeiger: Goldpunkt mit Ring */
+#zeiger-punkt {
+    position: fixed;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 200;
+    transform: translate(-50%, -50%);
+    width: 8px;
+    height: 8px;
+    background: var(--gold);
+}
+
+#zeiger-ring {
+    position: fixed;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 200;
+    transform: translate(-50%, -50%);
+    width: 40px;
+    height: 40px;
+    border: 2px solid var(--gold);
+    transition: width 0.3s, height 0.3s, background 0.3s;
+}
+
+#zeiger-ring.gross {
+    width: 70px;
+    height: 70px;
+    background: rgba(255, 215, 0, 0.15);
+}
+
+/* Laufband mit allen Marken */
+.laufband {
+    overflow: hidden;
+    border-top: 1px solid var(--gold);
+    border-bottom: 1px solid var(--gold);
+    padding: 15px 0;
+    background: rgba(255, 215, 0, 0.05);
+}
+
+.laufband p {
+    margin: 0;
+    white-space: nowrap;
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 4px;
+    color: var(--gold);
+    animation: laufen 40s linear infinite;
+}
+
+/* ===== Bewegungen ===== */
+
+@keyframes drehen {
+    to { --winkel: 360deg; }
+}
+
+@keyframes laufen {
+    from { transform: translateX(0); }
+    to   { transform: translateX(-50%); }
+}
+
+@keyframes licht {
+    from { background-position: 0% 0%; }
+    to   { background-position: 100% 100%; }
+}
+
+@keyframes glanz {
+    to { background-position: 200% center; }
+}
+
+@keyframes linie {
+    from { width: 0; }
+    to   { width: 80px; }
+}
+
+@keyframes von-oben {
+    from { transform: translateY(-100%); opacity: 0; }
+    to   { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes leuchten {
+    0%, 100% { filter: drop-shadow(0 0 2px var(--gold)); }
+    50%      { filter: drop-shadow(0 0 15px var(--gold)); }
+}
+
+@keyframes pulsieren {
+    50% { text-shadow: 0 0 10px var(--gold); }
+}
+
+@keyframes zoom {
+    from { transform: scale(0.3); opacity: 0; }
+    to   { transform: scale(1); opacity: 1; }
+}
+
+@keyframes schweben {
+    50% { transform: translateY(-15px); }
+}
+
+@keyframes laden {
+    from { width: 0; }
+}
+
+/* Tablet: 3 Autos pro Reihe */
+@media (max-width: 1100px) {
+    .karten {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+/* Handy: alles untereinander */
+@media (max-width: 800px) {
+    .karten, .folgeseite {
+        grid-template-columns: 1fr;
+    }
+
+    .daten {
+        grid-template-columns: 1fr 1fr;
+    }
+}
