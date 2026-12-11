@@ -16,7 +16,7 @@ const crypto = require("crypto");
 const PORT = process.env.PORT || 8080;
 const ROOT = __dirname;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
-const ARTEN = ["aufruf", "klick", "scroll", "verlassen"];
+const ARTEN = ["aufruf", "klick", "scroll", "verlassen", "anfrage"];
 
 // ----- Datenbank -----
 // Ohne MYSQL_URL (z. B. lokal zum Testen) speichern wir nur im Arbeitsspeicher.
@@ -29,6 +29,7 @@ const SPALTEN = {
     titel: "VARCHAR(255)",
     details: "VARCHAR(500)",
     geraet: "VARCHAR(100)",
+    daten: "TEXT", // Inhalt des Kontaktformulars
 };
 
 async function datenbankStarten() {
@@ -99,6 +100,7 @@ async function ereignisSpeichern(e) {
         sprache: kuerzen(e.sprache, 100),
         bildschirm: kuerzen(e.bildschirm, 20),
         zeitzone: kuerzen(e.zeitzone, 64),
+        daten: kuerzen(e.daten, 5000),
     };
     if (pool) {
         try {
@@ -289,7 +291,7 @@ function bodyLesen(req) {
         let daten = "";
         req.on("data", (teil) => {
             daten += teil;
-            if (daten.length > 5000) req.destroy();
+            if (daten.length > 20000) req.destroy();
         });
         req.on("end", () => {
             try { resolve(JSON.parse(daten || "{}")); } catch { resolve({}); }
@@ -368,7 +370,9 @@ async function uebersicht() {
             besucher: new Set(aufrufe.map((e) => e.besucher_id || e.ip)).size,
             ips: new Set(ereignisse.map((e) => e.ip)).size,
             klicks: ereignisse.filter((e) => e.art === "klick").length,
+            anfragen: ereignisse.filter((e) => e.art === "anfrage").length,
         },
+        anfragen: ereignisse.filter((e) => e.art === "anfrage").slice(0, 50),
         tage: tage.map((t) => ({ tag: t.tag, aufrufe: t.aufrufe, besucher: t.besucher.size })),
         autos: zaehlen((e) => e.auto_id && e.art === "aufruf", (e) => e.auto_id),
         seiten: zaehlen((e) => e.art === "aufruf", (e) => (e.seite || "").split("?")[0] || "/"),
@@ -457,6 +461,7 @@ const server = http.createServer(async (req, res) => {
                 art: d.art, ip, besucher_id: d.besucher, sitzung: d.sitzung, seite: d.seite, titel: d.titel,
                 auto_id: d.auto, details: d.details, herkunft: d.herkunft, browser: ua, geraet: geraetErkennen(ua),
                 sprache: d.sprache, bildschirm: d.bildschirm, zeitzone: d.zeitzone,
+                daten: d.art === "anfrage" && d.daten ? JSON.stringify(d.daten) : null,
             };
             onlineAktualisieren(e);
             if (!ARTEN.includes(d.art)) return; // "ping" zählt nur für "gerade online"
