@@ -38,7 +38,10 @@ async function datenbankStarten() {
         return;
     }
     const mysql = require("mysql2/promise");
-    pool = mysql.createPool({ uri: process.env.MYSQL_URL, connectionLimit: 5, timezone: "Z" });
+    // Railways MySQL verlangt beim Login den öffentlichen Schlüssel des Servers.
+    // Das erlauben wir nur im privaten Railway-Netz (*.railway.internal).
+    const privatesNetz = new URL(process.env.MYSQL_URL).hostname.endsWith(".railway.internal");
+    pool = mysql.createPool({ uri: process.env.MYSQL_URL, connectionLimit: 5, timezone: "Z", allowPublicKeyRetrieval: privatesNetz });
     // Beim Start kurz warten, falls die Datenbank gerade erst hochfährt
     for (let versuch = 1; versuch <= 10; versuch++) {
         try {
