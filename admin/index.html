@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Live-Statistik – VALTERRA Garage</title>
+<script src="/JS/autos.js"></script>
+<style>
+  :root { --gold:#d4af37; --gold2:#f3d77a; --bg:#0a0a0a; --karte:#141414; --rand:#2a2416; --text:#eee; --grau:#8a8a8a; --gruen:#3ddc84; --blau:#7cc4ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: Montserrat, "Segoe UI", system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:16px 24px; border-bottom:1px solid var(--rand); background:#0d0d0d; position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  header h1 { font-size:1.15rem; margin:0; color:var(--gold); letter-spacing:.5px; }
+  .status { font-size:.8rem; color:var(--grau); display:flex; align-items:center; gap:6px; }
+  .punkt { width:9px; height:9px; border-radius:50%; background:#555; display:inline-block; }
+  .punkt.an { background:var(--gruen); box-shadow:0 0 8px var(--gruen); animation:puls 1.6s infinite; }
+  @keyframes puls { 50% { opacity:.4; } }
+  nav { display:flex; gap:6px; margin-left:auto; }
+  nav button { background:none; border:1px solid var(--rand); color:var(--text); padding:8px 16px; border-radius:20px; cursor:pointer; font:inherit; font-size:.85rem; }
+  nav button.aktiv { background:var(--gold); color:#111; border-color:var(--gold); font-weight:700; }
+  main { padding:20px 24px 60px; max-width:1500px; margin:0 auto; }
+  .tab { display:none; } .tab.aktiv { display:block; }
+  .kacheln { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:20px; }
+  .kachel { background:var(--karte); border:1px solid var(--rand); border-radius:12px; padding:14px 16px; }
+  .kachel b { display:block; font-size:1.9rem; color:var(--gold); line-height:1.2; }
+  .kachel span { color:var(--grau); font-size:.78rem; }
+  .kachel.live b { color:var(--gruen); }
+  .zwei { display:grid; grid-template-columns: minmax(300px, 1fr) minmax(300px, 1.3fr); gap:20px; }
+  @media (max-width: 900px) { .zwei { grid-template-columns:1fr; } }
+  .box { background:var(--karte); border:1px solid var(--rand); border-radius:12px; padding:16px; }
+  .box h2 { margin:0 0 12px; font-size:.95rem; color:var(--gold); display:flex; justify-content:space-between; align-items:center; }
+  .box h2 small { color:var(--grau); font-weight:400; font-size:.75rem; }
+  .leer { color:var(--grau); font-size:.85rem; padding:20px 0; text-align:center; }
+  .person { border:1px solid #262626; border-left:3px solid var(--gruen); border-radius:10px; padding:10px 12px; margin-bottom:10px; cursor:pointer; transition:background .2s; }
+  .person:hover { background:#1b1b1b; }
+  .person .oben { display:flex; justify-content:space-between; gap:8px; }
+  .ip { font-family: ui-monospace, Consolas, monospace; color:var(--blau); }
+  .person .seite { margin:6px 0 4px; font-size:.9rem; }
+  .klein { color:var(--grau); font-size:.75rem; }
+  .feed { max-height:70vh; overflow-y:auto; }
+  .ereignis { display:flex; gap:10px; padding:8px 6px; border-bottom:1px solid #1e1e1e; cursor:pointer; font-size:.85rem; align-items:flex-start; }
+  .ereignis:hover { background:#181818; }
+  .ereignis.neu { animation:neu 2.5s ease-out; }
+  @keyframes neu { from { background:#3a3214; } to { background:transparent; } }
+  .ereignis .icon { width:26px; text-align:center; flex-shrink:0; }
+  .ereignis .zeit { color:var(--grau); font-size:.75rem; width:62px; flex-shrink:0; padding-top:2px; }
+  .ereignis .was { flex:1; word-break:break-word; }
+  table { width:100%; border-collapse:collapse; font-size:.84rem; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid #1f1f1f; vertical-align:top; }
+  th { color:var(--gold); font-weight:600; position:sticky; top:0; background:var(--karte); }
+  tbody tr { cursor:pointer; } tbody tr:hover { background:#1b1b1b; }
+  .tabelle { overflow:auto; max-height:75vh; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.72rem; background:#222; color:#ccc; margin:1px; }
+  .badge.gold { background:#3a3214; color:var(--gold2); }
+  .badge.gruen { background:#12301f; color:var(--gruen); }
+  .raster { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; margin-top:16px; }
+  .zeile { display:grid; grid-template-columns: 1fr auto; gap:4px 10px; margin-bottom:8px; font-size:.85rem; }
+  .balken { grid-column:1 / -1; height:6px; background:#222; border-radius:3px; overflow:hidden; }
+  .balken div { height:100%; background:linear-gradient(90deg, var(--gold), var(--gold2)); }
+  .diagramm { display:flex; align-items:flex-end; gap:6px; height:180px; padding-top:10px; }
+  .saeule { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:4px; }
+  .saeule .s { width:100%; background:linear-gradient(180deg, var(--gold2), var(--gold)); border-radius:4px 4px 0 0; min-height:2px; }
+  .saeule .zahl { font-size:.7rem; color:var(--text); }
+  .saeule .tag { font-size:.65rem; color:var(--grau); }
+  .knopf { background:var(--gold); color:#111; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font:inherit; font-weight:700; font-size:.8rem; text-decoration:none; }
+  /* Seitenleiste mit dem Weg eines Besuchers */
+  #schleier { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; z-index:9; }
+  #weg { position:fixed; top:0; right:0; height:100%; width:min(520px, 100%); background:#0f0f0f; border-left:1px solid var(--rand); z-index:10; transform:translateX(100%); transition:transform .25s; display:flex; flex-direction:column; }
+  #weg.offen { transform:none; } #schleier.offen { display:block; }
+  #weg .kopf { padding:18px 20px; border-bottom:1px solid var(--rand); }
+  #weg .kopf h3 { margin:0 0 8px; color:var(--gold); display:flex; justify-content:space-between; align-items:center; }
+  #weg .kopf button { background:none; border:none; color:var(--text); font-size:1.4rem; cursor:pointer; }
+  #weg .infos { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:.8rem; }
+  #weg .infos dt { color:var(--grau); } #weg .infos dd { margin:0; word-break:break-all; }
+  #weg .liste { overflow-y:auto; padding:14px 20px; flex:1; }
+  .schritt { position:relative; padding:0 0 16px 26px; border-left:2px solid #2a2a2a; margin-left:8px; font-size:.86rem; }
+  .schritt::before { content:""; position:absolute; left:-7px; top:2px; width:12px; height:12px; border-radius:50%; background:var(--gold); }
+  .schritt.klick::before { background:var(--blau); } .schritt.scroll::before { background:#666; } .schritt.verlassen::before { background:#c0392b; }
+  .schritt.neu { animation:neu 2.5s ease-out; }
+  .schritt .klein { display:block; margin-top:2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>VALTERRA · Live-Statistik</h1>
+  <span class="status"><span class="punkt" id="punkt"></span><span id="status-text">Verbinde…</span></span>
+  <nav>
+    <button data-tab="live" class="aktiv">🔴 Live</button>
+    <button data-tab="besucher">👥 Besucher</button>
+    <button data-tab="statistik">📊 Statistik</button>
+  </nav>
+</header>
+
+<main>
+  <div class="kacheln">
+    <div class="kachel live"><b id="k-online">0</b><span>Jetzt online</span></div>
+    <div class="kachel"><b id="k-heute">0</b><span>Seitenaufrufe heute</span></div>
+    <div class="kachel"><b id="k-besucher-heute">0</b><span>Besucher heute</span></div>
+    <div class="kachel"><b id="k-besucher">0</b><span>Besucher gesamt</span></div>
+    <div class="kachel"><b id="k-ips">0</b><span>Verschiedene IPs</span></div>
+    <div class="kachel"><b id="k-klicks">0</b><span>Klicks gesamt</span></div>
+  </div>
+
+  <!-- LIVE -->
+  <section class="tab aktiv" id="tab-live">
+    <div class="zwei">
+      <div class="box">
+        <h2>Jetzt auf der Seite <small>klick = Weg ansehen</small></h2>
+        <div id="online-liste"><div class="leer">Gerade ist niemand online.</div></div>
+      </div>
+      <div class="box">
+        <h2>Live-Feed <small>alles, was gerade passiert</small></h2>
+        <div class="feed" id="feed"><div class="leer">Warte auf Besucher…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BESUCHER -->
+  <section class="tab" id="tab-besucher">
+    <div class="box">
+      <h2>Letzte Besuche <small>klick auf eine Zeile = alles, was diese Person gemacht hat</small></h2>
+      <div class="tabelle">
+        <table>
+          <thead><tr><th>Start</th><th>Dauer</th><th>IP</th><th>Gerät</th><th>Seiten</th><th>Klicks</th><th>Angeschaute Autos</th><th>Kam von</th></tr></thead>
+          <tbody id="sitzungen"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- STATISTIK -->
+  <section class="tab" id="tab-statistik">
+    <div class="box">
+      <h2>Seitenaufrufe der letzten 14 Tage <a class="knopf" href="/admin/export.csv">⬇ Alles als CSV</a></h2>
+      <div class="diagramm" id="diagramm"></div>
+    </div>
+    <div class="raster">
+      <div class="box"><h2>🚗 Beliebteste Autos</h2><div id="l-autos"></div></div>
+      <div class="box"><h2>📄 Meistbesuchte Seiten</h2><div id="l-seiten"></div></div>
+      <div class="box"><h2>🌐 Aktivste IP-Adressen</h2><div id="l-ips"></div></div>
+      <div class="box"><h2>📱 Geräte</h2><div id="l-geraete"></div></div>
+      <div class="box"><h2>🧭 Browser</h2><div id="l-browser"></div></div>
+      <div class="box"><h2>🔗 Kamen von (andere Webseiten)</h2><div id="l-herkunft"></div></div>
+    </div>
+  </section>
+</main>
+
+<div id="schleier"></div>
+<aside id="weg">
+  <div class="kopf">
+    <h3><span>Weg eines Besuchers</span><button id="weg-zu" title="Schliessen">×</button></h3>
+    <dl class="infos" id="weg-infos"></dl>
+  </div>
+  <div class="liste" id="weg-liste"></div>
+</aside>
+
+<script>
+// ===== Hilfsfunktionen =====
+// Alle Texte werden mit textContent eingesetzt, damit Besucher keinen Code einschleusen können.
+function el(tag, eigenschaften, ...kinder) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(eigenschaften || {})) {
+    if (k === "text") e.textContent = v;
+    else if (k === "klasse") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const kind of kinder) if (kind !== null && kind !== undefined) e.append(kind);
+  return e;
+}
+const uhrzeit = (d) => new Date(d).toLocaleTimeString("de-CH", { timeZone: "Europe/Zurich" });
+const datumZeit = (d) => new Date(d).toLocaleString("de-CH", { timeZone: "Europe/Zurich", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+function dauer(sek) {
+  sek = Math.max(0, Math.round(sek));
+  if (sek < 60) return sek + " s";
+  const m = Math.floor(sek / 60), s = sek % 60;
+  if (m < 60) return m + " min " + s + " s";
+  return Math.floor(m / 60) + " h " + (m % 60) + " min";
+}
+function autoName(id) {
+  return (typeof autos !== "undefined" && autos[id]) ? autos[id].name : id;
+}
+function seitenName(seite, titel) {
+  if (titel) return titel.replace(/\s*[–-]\s*VALTERRA Garage.*$/, "") || titel;
+  return seite || "?";
+}
+const ICONS = { aufruf: "👁️", klick: "🖱️", scroll: "↕️", verlassen: "🚪" };
+function beschreibung(e) {
+  if (e.art === "aufruf") return "öffnet " + seitenName(e.seite, e.titel) + (e.auto_id ? " 🚗" : "");
+  if (e.art === "klick") return "klickt auf „" + (e.details || "?") + "“";
+  if (e.art === "scroll") return "scrollt bis " + e.details + " runter";
+  if (e.art === "verlassen") return "verlässt " + seitenName(e.seite, e.titel) + " nach " + (e.details || "?");
+  return e.art;
+}
+
+// ===== Tabs =====
+document.querySelectorAll("nav button").forEach((knopf) => {
+  knopf.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach((k) => k.classList.toggle("aktiv", k === knopf));
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("aktiv", t.id === "tab-" + knopf.dataset.tab));
+    if (knopf.dataset.tab !== "live") laden();
+  });
+});
+
+// ===== Kacheln, Besucher-Tabelle, Statistik =====
+function liste(ziel, eintraege, name) {
+  const box = document.getElementById(ziel);
+  box.replaceChildren();
+  if (!eintraege.length) return box.append(el("div", { klasse: "leer", text: "Noch keine Daten" }));
+  const max = eintraege[0].anzahl;
+  for (const e of eintraege) {
+    const breite = el("div"); breite.style.width = (e.anzahl / max * 100) + "%";
+    box.append(el("div", { klasse: "zeile" },
+      el("span", { text: name ? name(e.wert) : e.wert }),
+      el("b", { text: e.anzahl }),
+      el("div", { klasse: "balken" }, breite)));
+  }
+}
+
+async function laden() {
+  const antwort = await fetch("/admin/api/uebersicht", { cache: "no-store" });
+  if (!antwort.ok) return;
+  const d = await antwort.json();
+  const k = d.kacheln;
+  document.getElementById("k-online").textContent = k.online;
+  document.getElementById("k-heute").textContent = k.heute;
+  document.getElementById("k-besucher-heute").textContent = k.besucherHeute;
+  document.getElementById("k-besucher").textContent = k.besucher;
+  document.getElementById("k-ips").textContent = k.ips;
+  document.getElementById("k-klicks").textContent = k.klicks;
+
+  // Besucher-Tabelle
+  const tbody = document.getElementById("sitzungen");
+  tbody.replaceChildren();
+  if (!d.sitzungen.length) tbody.append(el("tr", {}, el("td", { colspan: 8, klasse: "leer", text: "Noch keine Besuche" })));
+  for (const s of d.sitzungen) {
+    const sek = (new Date(s.ende) - new Date(s.start)) / 1000;
+    let herkunft = "direkt";
+    try { if (s.herkunft) herkunft = new URL(s.herkunft).hostname; } catch (e) {}
+    tbody.append(el("tr", { onclick: () => wegOeffnen(s.sitzung) },
+      el("td", { text: datumZeit(s.start) }),
+      el("td", { text: dauer(Math.max(sek, s.sekunden || 0)) }),
+      el("td", { klasse: "ip", text: s.ip || "" }),
+      el("td", { text: s.geraet || "" }),
+      el("td", { text: s.seiten }),
+      el("td", { text: s.klicks }),
+      el("td", {}, ...s.autos.slice(0, 6).map((a) => el("span", { klasse: "badge gold", text: autoName(a) }))),
+      el("td", { klasse: "klein", text: herkunft })));
+  }
+
+  // Statistik
+  const diagramm = document.getElementById("diagramm");
+  diagramm.replaceChildren();
+  const maxTag = Math.max(1, ...d.tage.map((t) => t.aufrufe));
+  for (const t of d.tage) {
+    const s = el("div", { klasse: "s", title: t.besucher + " Besucher" });
+    s.style.height = (t.aufrufe / maxTag * 100) + "%";
+    const [, monat, tag] = t.tag.split("-");
+    diagramm.append(el("div", { klasse: "saeule" }, el("span", { klasse: "zahl", text: t.aufrufe || "" }), s, el("span", { klasse: "tag", text: tag + "." + monat + "." })));
+  }
+  liste("l-autos", d.autos, autoName);
+  liste("l-seiten", d.seiten);
+  liste("l-ips", d.ips);
+  liste("l-geraete", d.geraete);
+  liste("l-browser", d.browser);
+  liste("l-herkunft", d.herkunft);
+
+  if (!feedGeladen) {
+    feedGeladen = true;
+    const feed = document.getElementById("feed");
+    if (d.letzte.length) feed.replaceChildren();
+    for (const e of d.letzte) feed.append(feedZeile(e, false));
+  }
+}
+let feedGeladen = false;
+
+// ===== Live =====
+function feedZeile(e, neu) {
+  return el("div", { klasse: "ereignis" + (neu ? " neu" : ""), onclick: () => e.sitzung && wegOeffnen(e.sitzung) },
+    el("span", { klasse: "zeit", text: uhrzeit(e.zeit) }),
+    el("span", { klasse: "icon", text: ICONS[e.art] || "•" }),
+    el("span", { klasse: "was" },
+      el("span", { klasse: "ip", text: e.ip + " " }),
+      el("span", { text: beschreibung(e) }),
+      el("span", { klasse: "klein", text: e.geraet ? "  ·  " + e.geraet : "" })));
+}
+
+let onlineDaten = [];
+function onlineZeichnen() {
+  const box = document.getElementById("online-liste");
+  document.getElementById("k-online").textContent = onlineDaten.length;
+  box.replaceChildren();
+  if (!onlineDaten.length) return box.append(el("div", { klasse: "leer", text: "Gerade ist niemand online." }));
+  for (const b of onlineDaten) {
+    box.append(el("div", { klasse: "person", onclick: () => wegOeffnen(b.sitzung) },
+      el("div", { klasse: "oben" },
+        el("span", { klasse: "ip", text: b.ip }),
+        el("span", { klasse: "badge gruen", text: "● seit " + dauer((Date.now() - b.seit) / 1000) })),
+      el("div", { klasse: "seite", text: "📍 " + seitenName(b.seite, b.titel) }),
+      el("div", { klasse: "klein", text: (b.geraet || "") + "  ·  " + b.seiten + " Seiten  ·  " + b.klicks + " Klicks" }),
+      b.letzterKlick ? el("div", { klasse: "klein", text: "Letzter Klick: " + b.letzterKlick }) : null));
+  }
+}
+setInterval(onlineZeichnen, 1000);
+
+let wegSitzung = null;
+function liveVerbinden() {
+  const quelle = new EventSource("/admin/live");
+  const punkt = document.getElementById("punkt"), text = document.getElementById("status-text");
+  quelle.onopen = () => { punkt.classList.add("an"); text.textContent = "Live verbunden"; };
+  quelle.onerror = () => { punkt.classList.remove("an"); text.textContent = "Verbindung weg – verbinde neu…"; };
+  quelle.addEventListener("online", (n) => { onlineDaten = JSON.parse(n.data); onlineZeichnen(); });
+  quelle.addEventListener("ereignis", (n) => {
+    const e = JSON.parse(n.data);
+    const feed = document.getElementById("feed");
+    const leer = feed.querySelector(".leer"); if (leer) leer.remove();
+    feed.prepend(feedZeile(e, true));
+    while (feed.children.length > 300) feed.lastChild.remove();
+    if (e.art === "aufruf") document.getElementById("k-heute").textContent = +document.getElementById("k-heute").textContent + 1;
+    if (e.art === "klick") document.getElementById("k-klicks").textContent = +document.getElementById("k-klicks").textContent + 1;
+    if (wegSitzung && e.sitzung === wegSitzung) document.getElementById("weg-liste").append(schritt(e, true, wegStart));
+  });
+}
+
+// ===== Weg eines Besuchers (Seitenleiste) =====
+let wegStart = null;
+function schritt(e, neu, start) {
+  const seit = start ? " (+" + dauer((new Date(e.zeit) - start) / 1000) + ")" : "";
+  return el("div", { klasse: "schritt " + e.art + (neu ? " neu" : "") },
+    el("span", { text: (ICONS[e.art] || "") + " " + beschreibung(e) }),
+    el("span", { klasse: "klein", text: uhrzeit(e.zeit) + seit }));
+}
+async function wegOeffnen(sitzung) {
+  wegSitzung = sitzung;
+  document.getElementById("weg").classList.add("offen");
+  document.getElementById("schleier").classList.add("offen");
+  const listeBox = document.getElementById("weg-liste");
+  listeBox.replaceChildren(el("div", { klasse: "leer", text: "Lade…" }));
+  const ereignisse = await (await fetch("/admin/api/sitzung?id=" + encodeURIComponent(sitzung), { cache: "no-store" })).json();
+  listeBox.replaceChildren();
+  const erstes = ereignisse[0] || {};
+  wegStart = erstes.zeit ? new Date(erstes.zeit) : null;
+  const istOnline = onlineDaten.some((b) => b.sitzung === sitzung);
+  const infos = document.getElementById("weg-infos");
+  infos.replaceChildren();
+  const info = (name, wert) => { if (wert) infos.append(el("dt", { text: name }), el("dd", { text: wert })); };
+  info("Status", istOnline ? "🟢 gerade online – neue Schritte erscheinen live" : "offline");
+  info("IP-Adresse", erstes.ip);
+  info("Gerät", erstes.geraet);
+  info("Bildschirm", erstes.bildschirm);
+  info("Sprache", erstes.sprache);
+  info("Zeitzone", erstes.zeitzone);
+  info("Kam von", erstes.herkunft || "direkt");
+  info("Besucher-ID", erstes.besucher_id);
+  info("Browser", erstes.browser);
+  if (!ereignisse.length) listeBox.append(el("div", { klasse: "leer", text: "Keine Daten" }));
+  for (const e of ereignisse) listeBox.append(schritt(e, false, wegStart));
+}
+function wegSchliessen() {
+  wegSitzung = null;
+  document.getElementById("weg").classList.remove("offen");
+  document.getElementById("schleier").classList.remove("offen");
+}
+document.getElementById("weg-zu").addEventListener("click", wegSchliessen);
+document.getElementById("schleier").addEventListener("click", wegSchliessen);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") wegSchliessen(); });
+
+laden();
+liveVerbinden();
+setInterval(laden, 30000);
+</script>
+</body>
+</html>
