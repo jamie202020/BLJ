@@ -79,6 +79,23 @@
   .schritt.klick::before { background:var(--blau); } .schritt.scroll::before { background:#666; } .schritt.verlassen::before { background:#c0392b; }
   .schritt.neu { animation:neu 2.5s ease-out; }
   .schritt .klein { display:block; margin-top:2px; }
+  .schritt.anfrage::before { background:#e74c3c; box-shadow:0 0 8px #e74c3c; }
+  /* Anfragen oben rechts */
+  .glocke { position:relative; background:none; border:1px solid var(--rand); color:var(--text); width:42px; height:38px; border-radius:20px; cursor:pointer; font-size:1.1rem; }
+  .glocke.wackeln { animation:wackeln .6s ease-in-out 3; }
+  @keyframes wackeln { 25% { transform:rotate(-15deg); } 75% { transform:rotate(15deg); } }
+  .glocke .zaehler { position:absolute; top:-6px; right:-6px; background:#e74c3c; color:#fff; font-size:.7rem; font-weight:700; min-width:20px; height:20px; border-radius:10px; display:none; align-items:center; justify-content:center; padding:0 5px; }
+  .glocke .zaehler.an { display:flex; }
+  #anfragen-box { position:fixed; top:64px; right:20px; width:min(440px, calc(100% - 40px)); max-height:75vh; overflow-y:auto; background:#111; border:1px solid var(--gold); border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,.7); z-index:8; display:none; }
+  #anfragen-box.offen { display:block; }
+  #anfragen-box h2 { margin:0; padding:14px 16px; font-size:.95rem; color:var(--gold); border-bottom:1px solid var(--rand); position:sticky; top:0; background:#111; }
+  .anfrage { padding:12px 16px; border-bottom:1px solid #222; cursor:pointer; font-size:.84rem; }
+  .anfrage:hover { background:#1a1a1a; }
+  .anfrage.ungelesen { border-left:3px solid #e74c3c; background:#1a1210; }
+  .anfrage .name { font-weight:700; color:var(--gold2); }
+  .anfrage .nachricht { margin:6px 0; white-space:pre-wrap; word-break:break-word; color:#ddd; }
+  #toast { position:fixed; top:70px; right:20px; background:var(--gold); color:#111; padding:14px 18px; border-radius:10px; font-weight:700; box-shadow:0 8px 30px rgba(0,0,0,.6); z-index:20; transform:translateX(130%); transition:transform .3s; cursor:pointer; max-width:340px; }
+  #toast.zeigen { transform:none; }
 </style>
 </head>
 <body>
@@ -91,6 +108,7 @@
     <button data-tab="besucher">👥 Besucher</button>
     <button data-tab="statistik">📊 Statistik</button>
   </nav>
+  <button class="glocke" id="glocke" title="Anfragen aus dem Kontaktformular">🔔<span class="zaehler" id="zaehler">0</span></button>
 </header>
 
 <main>
@@ -147,6 +165,8 @@
   </section>
 </main>
 
+<div id="anfragen-box"><h2>📩 Anfragen aus dem Kontaktformular</h2><div id="anfragen-liste"><div class="leer">Noch keine Anfragen</div></div></div>
+<div id="toast"></div>
 <div id="schleier"></div>
 <aside id="weg">
   <div class="kopf">
@@ -186,11 +206,12 @@ function seitenName(seite, titel) {
   if (titel) return titel.replace(/\s*[–-]\s*VALTERRA Garage.*$/, "") || titel;
   return seite || "?";
 }
-const ICONS = { aufruf: "👁️", klick: "🖱️", scroll: "↕️", verlassen: "🚪" };
+const ICONS = { aufruf: "👁️", klick: "🖱️", scroll: "↕️", verlassen: "🚪", anfrage: "📩" };
 function beschreibung(e) {
   if (e.art === "aufruf") return "öffnet " + seitenName(e.seite, e.titel) + (e.auto_id ? " 🚗" : "");
   if (e.art === "klick") return "klickt auf „" + (e.details || "?") + "“";
   if (e.art === "scroll") return "scrollt bis " + e.details + " runter";
+  if (e.art === "anfrage") return "schickt eine Anfrage ab: " + (e.details || "");
   if (e.art === "verlassen") return "verlässt " + seitenName(e.seite, e.titel) + " nach " + (e.details || "?");
   return e.art;
 }
@@ -266,6 +287,8 @@ async function laden() {
   liste("l-geraete", d.geraete);
   liste("l-browser", d.browser);
   liste("l-herkunft", d.herkunft);
+  anfragen = d.anfragen || [];
+  anfragenZeichnen();
 
   if (!feedGeladen) {
     feedGeladen = true;
@@ -320,6 +343,7 @@ function liveVerbinden() {
     while (feed.children.length > 300) feed.lastChild.remove();
     if (e.art === "aufruf") document.getElementById("k-heute").textContent = +document.getElementById("k-heute").textContent + 1;
     if (e.art === "klick") document.getElementById("k-klicks").textContent = +document.getElementById("k-klicks").textContent + 1;
+    if (e.art === "anfrage") neueAnfrage(e);
     if (wegSitzung && e.sitzung === wegSitzung) document.getElementById("weg-liste").append(schritt(e, true, wegStart));
   });
 }
@@ -366,6 +390,65 @@ function wegSchliessen() {
 document.getElementById("weg-zu").addEventListener("click", wegSchliessen);
 document.getElementById("schleier").addEventListener("click", wegSchliessen);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") wegSchliessen(); });
+
+// ===== Anfragen (Glocke oben rechts) =====
+let anfragen = [];
+function gelesenBis() { try { return +localStorage.getItem("vg_gelesen") || 0; } catch (e) { return 0; } }
+function anfrageInhalt(e) {
+  try { return JSON.parse(e.daten || "{}"); } catch (x) { return {}; }
+}
+function anfragenZeichnen() {
+  const box = document.getElementById("anfragen-liste");
+  const bis = gelesenBis();
+  const ungelesen = anfragen.filter((a) => a.id > bis).length;
+  const zaehler = document.getElementById("zaehler");
+  zaehler.textContent = ungelesen;
+  zaehler.classList.toggle("an", ungelesen > 0);
+  document.title = (ungelesen ? "(" + ungelesen + ") " : "") + "Live-Statistik – VALTERRA Garage";
+  box.replaceChildren();
+  if (!anfragen.length) return box.append(el("div", { klasse: "leer", text: "Noch keine Anfragen" }));
+  for (const a of anfragen) {
+    const f = anfrageInhalt(a);
+    const name = [f.vorname, f.nachname].filter(Boolean).join(" ") || "Unbekannt";
+    box.append(el("div", { klasse: "anfrage" + (a.id > bis ? " ungelesen" : ""), onclick: () => a.sitzung && wegOeffnen(a.sitzung) },
+      el("div", {}, el("span", { klasse: "name", text: name }), el("span", { klasse: "klein", text: "  ·  " + datumZeit(a.zeit) })),
+      el("div", { klasse: "klein", text: [f.email, f.telefon, f.thema].filter(Boolean).join("  ·  ") }),
+      f.nachricht ? el("div", { klasse: "nachricht", text: f.nachricht }) : null,
+      el("div", { klasse: "klein" }, el("span", { klasse: "ip", text: a.ip }), el("span", { text: "  ·  " + (a.geraet || "") + "  ·  klick = Weg ansehen" }))));
+  }
+}
+function neueAnfrage(e) {
+  anfragen.unshift(e);
+  anfragenZeichnen();
+  const f = anfrageInhalt(e);
+  const toast = document.getElementById("toast");
+  toast.textContent = "📩 Neue Anfrage von " + ([f.vorname, f.nachname].filter(Boolean).join(" ") || "jemandem") + (f.thema ? " – " + f.thema : "");
+  toast.classList.add("zeigen");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => toast.classList.remove("zeigen"), 8000);
+  const glocke = document.getElementById("glocke");
+  glocke.classList.remove("wackeln"); void glocke.offsetWidth; glocke.classList.add("wackeln");
+  try { // kurzer Ton
+    const ton = new AudioContext(), osc = ton.createOscillator(), lautstaerke = ton.createGain();
+    osc.frequency.value = 880; lautstaerke.gain.value = 0.15;
+    osc.connect(lautstaerke); lautstaerke.connect(ton.destination);
+    osc.start(); osc.stop(ton.currentTime + 0.25);
+  } catch (x) {}
+}
+function anfragenUmschalten() {
+  const box = document.getElementById("anfragen-box");
+  const offen = box.classList.toggle("offen");
+  if (offen) document.getElementById("toast").classList.remove("zeigen");
+  if (!offen && anfragen.length) {
+    try { localStorage.setItem("vg_gelesen", Math.max(...anfragen.map((a) => a.id))); } catch (e) {}
+    anfragenZeichnen();
+  }
+}
+document.getElementById("glocke").addEventListener("click", anfragenUmschalten);
+document.getElementById("toast").addEventListener("click", () => {
+  document.getElementById("toast").classList.remove("zeigen");
+  if (!document.getElementById("anfragen-box").classList.contains("offen")) anfragenUmschalten();
+});
 
 laden();
 liveVerbinden();
