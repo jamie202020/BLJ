@@ -1,7 +1,8 @@
 // ===== Besucher-Statistik =====
 // Meldet dem Server, was ein Besucher macht: welche Seite er öffnet,
 // worauf er klickt, wie weit er scrollt und wie lange er bleibt.
-// Was jemand in Formulare tippt, wird NICHT gespeichert.
+// Formulare werden nicht beim Tippen gespeichert, sondern nur das
+// abgeschickte Kontaktformular (als Anfrage für den Admin-Bereich).
 // Die Auswertung (auch live) siehst du unter /admin.
 
 (function () {
