@@ -67,6 +67,22 @@
         senden(daten);
     }, true);
 
+    // Kontaktformular abgeschickt: Anfrage an den Admin-Bereich melden
+    // (das Formular wird danach ganz normal weiter verschickt)
+    document.addEventListener("submit", function (ereignis) {
+        const formular = ereignis.target;
+        const felder = {};
+        new FormData(formular).forEach(function (wert, name) {
+            if (typeof wert === "string" && name !== "datenschutz") felder[name] = wert.slice(0, 2000);
+        });
+        // Bei Auswahllisten den sichtbaren Text nehmen (z. B. "Probefahrt" statt "probefahrt")
+        formular.querySelectorAll("select").forEach(function (liste) {
+            if (liste.name && liste.selectedIndex >= 0) felder[liste.name] = liste.options[liste.selectedIndex].text;
+        });
+        const name = [felder.vorname, felder.nachname].filter(Boolean).join(" ");
+        senden({ art: "anfrage", details: (name || "Unbekannt") + (felder.thema ? " – " + felder.thema : ""), daten: felder });
+    }, true);
+
     // Wie weit wurde gescrollt? (25 %, 50 %, 75 %, 100 %)
     const gemeldet = {};
     let wartet = false;
