@@ -1,11 +1,12 @@
-// ===== VALTERRA Garage – Webserver mit Besucher-Statistik =====
-// Liefert die Webseite aus (HTML, CSS, JS, Bilder) und speichert jeden Besuch
-// in der MySQL-Datenbank. Die Statistik siehst du unter /admin.
+// ===== VALTERRA Garage – Webserver mit Live-Besucher-Statistik =====
+// Liefert die Webseite aus und speichert, was Besucher machen
+// (Seitenaufrufe, Klicks, Scrollen, Verweildauer) in der MySQL-Datenbank.
+// Die Auswertung siehst du unter /admin – mit Live-Ansicht.
 //
-// Umgebungsvariablen (in Railway unter BLJ → Variables):
-//   MYSQL_URL       → Verbindung zur Datenbank, z. B. ${{MySQL.MYSQL_URL}}
-//   ADMIN_PASSWORD  → Passwort für /admin (Benutzername: admin)
-//   PORT            → setzt Railway automatisch
+// Umgebungsvariablen (in Railway unter BLJ -> Variables):
+//   MYSQL_URL       -> Verbindung zur Datenbank, z. B. ${{MySQL.MYSQL_URL}}
+//   ADMIN_PASSWORD  -> Passwort für /admin (Benutzername: admin)
+//   PORT            -> setzt Railway automatisch
 
 const http = require("http");
 const fs = require("fs");
@@ -15,15 +16,24 @@ const crypto = require("crypto");
 const PORT = process.env.PORT || 8080;
 const ROOT = __dirname;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+const ARTEN = ["aufruf", "klick", "scroll", "verlassen"];
 
 // ----- Datenbank -----
 // Ohne MYSQL_URL (z. B. lokal zum Testen) speichern wir nur im Arbeitsspeicher.
 let pool = null;
 const speicher = [];
 
+const SPALTEN = {
+    besucher_id: "VARCHAR(40)",
+    sitzung: "VARCHAR(40)",
+    titel: "VARCHAR(255)",
+    details: "VARCHAR(500)",
+    geraet: "VARCHAR(100)",
+};
+
 async function datenbankStarten() {
     if (!process.env.MYSQL_URL) {
-        console.log("Keine MYSQL_URL gesetzt – Besuche werden nur im Arbeitsspeicher gezählt.");
+        console.log("Keine MYSQL_URL gesetzt - Besuche werden nur im Arbeitsspeicher gezählt.");
         return;
     }
     const mysql = require("mysql2/promise");
@@ -45,7 +55,17 @@ async function datenbankStarten() {
                     bildschirm VARCHAR(20),
                     zeitzone VARCHAR(64),
                     INDEX (zeit), INDEX (ip), INDEX (auto_id)
-                )`);
+                ) DEFAULT CHARSET=utf8mb4`);
+            // Neue Spalten nachrüsten, falls die Tabelle schon von früher existiert
+            const [vorhanden] = await pool.query(
+                "SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'besuche'");
+            const namen = vorhanden.map((s) => s.name);
+            for (const [spalte, typ] of Object.entries(SPALTEN)) {
+                if (!namen.includes(spalte)) {
+                    await pool.query(`ALTER TABLE besuche ADD COLUMN ${spalte} ${typ}`);
+                    if (spalte === "sitzung") await pool.query("ALTER TABLE besuche ADD INDEX (sitzung)");
+                }
+            }
             console.log("Datenbank verbunden, Tabelle 'besuche' bereit.");
             return;
         } catch (fehler) {
@@ -53,39 +73,108 @@ async function datenbankStarten() {
             await new Promise((r) => setTimeout(r, 3000));
         }
     }
-    console.log("Datenbank nicht erreichbar – Besuche werden nur im Arbeitsspeicher gezählt.");
+    console.log("Datenbank nicht erreichbar - Besuche werden nur im Arbeitsspeicher gezählt.");
     pool = null;
 }
 
 function kuerzen(text, max) {
-    if (text === undefined || text === null) return null;
+    if (text === undefined || text === null || text === "") return null;
     return String(text).slice(0, max);
 }
 
-async function besuchSpeichern(eintrag) {
+async function ereignisSpeichern(e) {
     const zeile = {
         zeit: new Date(),
-        art: kuerzen(eintrag.art, 20),
-        ip: kuerzen(eintrag.ip, 64),
-        seite: kuerzen(eintrag.seite, 255),
-        auto_id: kuerzen(eintrag.auto_id, 64),
-        herkunft: kuerzen(eintrag.herkunft, 500),
-        browser: kuerzen(eintrag.browser, 500),
-        sprache: kuerzen(eintrag.sprache, 100),
-        bildschirm: kuerzen(eintrag.bildschirm, 20),
-        zeitzone: kuerzen(eintrag.zeitzone, 64),
+        art: kuerzen(e.art, 20),
+        ip: kuerzen(e.ip, 64),
+        besucher_id: kuerzen(e.besucher_id, 40),
+        sitzung: kuerzen(e.sitzung, 40),
+        seite: kuerzen(e.seite, 255),
+        titel: kuerzen(e.titel, 255),
+        auto_id: kuerzen(e.auto_id, 64),
+        details: kuerzen(e.details, 500),
+        herkunft: kuerzen(e.herkunft, 500),
+        browser: kuerzen(e.browser, 500),
+        geraet: kuerzen(e.geraet, 100),
+        sprache: kuerzen(e.sprache, 100),
+        bildschirm: kuerzen(e.bildschirm, 20),
+        zeitzone: kuerzen(e.zeitzone, 64),
     };
-    if (!pool) {
+    if (pool) {
+        try {
+            const [ergebnis] = await pool.query("INSERT INTO besuche SET ?", [zeile]);
+            zeile.id = ergebnis.insertId;
+        } catch (fehler) {
+            console.log("Konnte Ereignis nicht speichern:", fehler.message);
+        }
+    } else {
+        zeile.id = speicher.length + 1;
         speicher.push(zeile);
-        if (speicher.length > 5000) speicher.shift();
-        return;
+        if (speicher.length > 20000) speicher.shift();
     }
-    try {
-        await pool.query("INSERT INTO besuche SET ?", [zeile]);
-    } catch (fehler) {
-        console.log("Konnte Besuch nicht speichern:", fehler.message);
-    }
+    return zeile;
 }
+
+// ----- Gerät und Browser aus dem "User-Agent" erkennen -----
+function geraetErkennen(ua) {
+    ua = ua || "";
+    let typ = "Computer";
+    if (/iPad|Tablet/i.test(ua)) typ = "Tablet";
+    else if (/Mobi|iPhone|Android/i.test(ua)) typ = "Handy";
+    let system = "Unbekannt";
+    if (/iPhone|iPad|iOS/i.test(ua)) system = "iOS";
+    else if (/Android/i.test(ua)) system = "Android";
+    else if (/Windows/i.test(ua)) system = "Windows";
+    else if (/Mac OS X|Macintosh/i.test(ua)) system = "macOS";
+    else if (/Linux/i.test(ua)) system = "Linux";
+    let browser = "Anderer";
+    if (/Edg\//.test(ua)) browser = "Edge";
+    else if (/OPR\/|Opera/.test(ua)) browser = "Opera";
+    else if (/Firefox\//.test(ua)) browser = "Firefox";
+    else if (/Chrome\//.test(ua)) browser = "Chrome";
+    else if (/Safari\//.test(ua)) browser = "Safari";
+    if (/bot|crawl|spider|curl|wget|python|headless/i.test(ua)) typ = "Bot";
+    return `${typ} · ${system} · ${browser}`;
+}
+
+// ----- Live: wer ist gerade online, und wer schaut zu? -----
+const online = new Map(); // sitzung -> Infos
+const zuschauer = new Set(); // offene Live-Verbindungen der Admin-Seite
+
+function liveSenden(typ, daten) {
+    const nachricht = `event: ${typ}\ndata: ${JSON.stringify(daten)}\n\n`;
+    for (const res of zuschauer) res.write(nachricht);
+}
+
+function onlineListe() {
+    const jetzt = Date.now();
+    const liste = [];
+    for (const [sitzung, b] of online) {
+        if (jetzt - b.zuletzt > 45000) online.delete(sitzung);
+        else liste.push({ sitzung, ...b });
+    }
+    return liste.sort((a, b) => b.zuletzt - a.zuletzt);
+}
+
+function onlineAktualisieren(e) {
+    if (!e.sitzung) return;
+    const b = online.get(e.sitzung) || {
+        ip: e.ip, besucher_id: e.besucher_id, geraet: e.geraet, seit: Date.now(), seiten: 0, klicks: 0,
+    };
+    b.zuletzt = Date.now();
+    b.ip = e.ip;
+    if (e.seite) b.seite = e.seite;
+    if (e.titel) b.titel = e.titel;
+    if (e.art === "aufruf") b.seiten++;
+    if (e.art === "klick") {
+        b.klicks++;
+        b.letzterKlick = e.details;
+    }
+    online.set(e.sitzung, b);
+}
+
+setInterval(() => liveSenden("online", onlineListe()), 5000);
+setInterval(() => { for (const res of zuschauer) res.write(": ping\n\n"); }, 20000);
 
 // ----- Hilfsfunktionen -----
 function ipVon(req) {
@@ -96,14 +185,25 @@ function ipVon(req) {
     return req.socket.remoteAddress;
 }
 
-function esc(text) {
-    return String(text ?? "").replace(/[&<>"']/g, (z) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[z]));
+// Schutz gegen Spam: höchstens 120 Ereignisse pro Minute und IP
+const zaehler = new Map();
+function zuViele(ip) {
+    const minute = Math.floor(Date.now() / 60000);
+    const z = zaehler.get(ip);
+    if (!z || z.minute !== minute) {
+        if (zaehler.size > 5000) zaehler.clear();
+        zaehler.set(ip, { minute, anzahl: 1 });
+        return false;
+    }
+    z.anzahl++;
+    return z.anzahl > 120;
 }
 
 const TYPEN = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -116,8 +216,8 @@ const TYPEN = {
     ".woff2": "font/woff2",
 };
 
-// Diese Dateien gehören zum Server und dürfen nicht ausgeliefert werden
-const GESPERRT = ["server.js", "package.json", "package-lock.json", "node_modules", ".git", ".gitignore", ".env"];
+// Diese Dateien gehören zum Server und dürfen nicht öffentlich ausgeliefert werden
+const GESPERRT = ["server.js", "package.json", "package-lock.json", "node_modules", ".git", ".gitignore", ".env", "admin"];
 
 function dateiSenden(req, res, pfad) {
     fs.stat(pfad, (fehler, info) => {
@@ -142,10 +242,11 @@ function dateiSenden(req, res, pfad) {
             });
             return fs.createReadStream(pfad, { start: von, end: bis }).pipe(res);
         }
-        // HTML-Seiten: Statistik-Skript automatisch einbauen
+        // HTML-Seiten: Statistik-Skript automatisch einbauen (nicht im Admin-Bereich)
         if (typ.startsWith("text/html")) {
             let html = fs.readFileSync(pfad, "utf8");
-            if (!html.includes("JS/tracking.js")) {
+            const istAdmin = pfad.startsWith(path.join(ROOT, "admin") + path.sep);
+            if (!istAdmin && !html.includes("JS/tracking.js")) {
                 html = html.replace("</head>", '    <script src="JS/tracking.js" defer></script>\n</head>');
             }
             const inhalt = Buffer.from(html);
@@ -156,7 +257,7 @@ function dateiSenden(req, res, pfad) {
             "Content-Type": typ,
             "Content-Length": groesse,
             "Accept-Ranges": "bytes",
-            "Cache-Control": typ.startsWith("text/html") ? "no-cache" : "public, max-age=3600",
+            "Cache-Control": typ.includes("javascript") ? "no-cache" : "public, max-age=3600",
         });
         if (req.method === "HEAD") return res.end();
         fs.createReadStream(pfad).pipe(res);
@@ -165,7 +266,12 @@ function dateiSenden(req, res, pfad) {
 
 function nichtGefunden(res) {
     res.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
-    res.end('<h1>404 – Seite nicht gefunden</h1><p><a href="/">Zur Startseite</a></p>');
+    res.end('<h1>404 - Seite nicht gefunden</h1><p><a href="/">Zur Startseite</a></p>');
+}
+
+function json(res, daten) {
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(daten));
 }
 
 function passwortRichtig(req) {
@@ -173,9 +279,9 @@ function passwortRichtig(req) {
     const kopf = req.headers.authorization || "";
     if (!kopf.startsWith("Basic ")) return false;
     const [name, ...rest] = Buffer.from(kopf.slice(6), "base64").toString().split(":");
-    const eingabe = Buffer.from(rest.join(":"));
-    const richtig = Buffer.from(ADMIN_PASSWORD);
-    return name === "admin" && eingabe.length === richtig.length && crypto.timingSafeEqual(eingabe, richtig);
+    const eingabe = crypto.createHash("sha256").update(rest.join(":")).digest();
+    const richtig = crypto.createHash("sha256").update(ADMIN_PASSWORD).digest();
+    return name === "admin" && crypto.timingSafeEqual(eingabe, richtig);
 }
 
 function bodyLesen(req) {
@@ -192,105 +298,105 @@ function bodyLesen(req) {
     });
 }
 
-// ----- Statistik lesen -----
-async function statistikHolen() {
-    if (!pool) {
-        const alle = [...speicher].reverse();
-        const zaehlen = (feld, filter) => {
-            const z = {};
-            for (const b of alle) if (b[feld] && (!filter || filter(b))) z[b[feld]] = (z[b[feld]] || 0) + 1;
-            return Object.entries(z).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([wert, anzahl]) => ({ wert, anzahl }));
-        };
-        const heute = new Date().toISOString().slice(0, 10);
-        return {
-            gesamt: alle.filter((b) => b.art === "aufruf").length,
-            heute: alle.filter((b) => b.art === "aufruf" && b.zeit.toISOString().startsWith(heute)).length,
-            ips: new Set(alle.map((b) => b.ip)).size,
-            klicks: alle.filter((b) => b.art === "klick").length,
-            autos: zaehlen("auto_id", (b) => b.art === "klick"),
-            topIps: zaehlen("ip"),
-            letzte: alle.slice(0, 300),
-        };
+// ----- Daten für die Admin-Seite -----
+async function letzteEreignisse(anzahl) {
+    if (pool) {
+        const [zeilen] = await pool.query("SELECT * FROM besuche ORDER BY id DESC LIMIT ?", [anzahl]);
+        return zeilen;
     }
-    const [[g]] = await pool.query("SELECT COUNT(*) AS n FROM besuche WHERE art = 'aufruf'");
-    const [[h]] = await pool.query("SELECT COUNT(*) AS n FROM besuche WHERE art = 'aufruf' AND zeit >= UTC_DATE()");
-    const [[i]] = await pool.query("SELECT COUNT(DISTINCT ip) AS n FROM besuche");
-    const [[k]] = await pool.query("SELECT COUNT(*) AS n FROM besuche WHERE art = 'klick'");
-    const [autos] = await pool.query("SELECT auto_id AS wert, COUNT(*) AS anzahl FROM besuche WHERE art = 'klick' AND auto_id IS NOT NULL GROUP BY auto_id ORDER BY anzahl DESC LIMIT 15");
-    const [topIps] = await pool.query("SELECT ip AS wert, COUNT(*) AS anzahl FROM besuche GROUP BY ip ORDER BY anzahl DESC LIMIT 15");
-    const [letzte] = await pool.query("SELECT * FROM besuche ORDER BY id DESC LIMIT 300");
-    return { gesamt: g.n, heute: h.n, ips: i.n, klicks: k.n, autos, topIps, letzte };
+    return speicher.slice(-anzahl).reverse();
+}
+
+function istFremd(herkunft) {
+    return herkunft && !/railway\.app|localhost/.test(herkunft);
+}
+
+async function uebersicht() {
+    const ereignisse = await letzteEreignisse(20000);
+    const tagVon = (d) => new Date(d).toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
+    const heute = tagVon(Date.now());
+
+    const zaehlen = (filter, schluessel) => {
+        const z = {};
+        for (const e of ereignisse) {
+            if (!filter(e)) continue;
+            const k = schluessel(e);
+            if (k) z[k] = (z[k] || 0) + 1;
+        }
+        return Object.entries(z).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([wert, anzahl]) => ({ wert, anzahl }));
+    };
+
+    // Besuche pro Tag (letzte 14 Tage)
+    const tage = [];
+    for (let i = 13; i >= 0; i--) tage.push({ tag: tagVon(Date.now() - i * 86400000), aufrufe: 0, besucher: new Set() });
+    const tagIndex = Object.fromEntries(tage.map((t, i) => [t.tag, i]));
+    for (const e of ereignisse) {
+        if (e.art !== "aufruf") continue;
+        const i = tagIndex[tagVon(e.zeit)];
+        if (i !== undefined) {
+            tage[i].aufrufe++;
+            tage[i].besucher.add(e.besucher_id || e.ip);
+        }
+    }
+
+    // Sitzungen (= ein Besuch von einer Person)
+    const sitzungen = new Map();
+    for (const e of ereignisse) {
+        if (!e.sitzung) continue;
+        let s = sitzungen.get(e.sitzung);
+        if (!s) {
+            s = { sitzung: e.sitzung, ip: e.ip, besucher_id: e.besucher_id, geraet: e.geraet, ende: e.zeit, start: e.zeit,
+                seiten: 0, klicks: 0, autos: new Set(), herkunft: null, sekunden: 0 };
+            sitzungen.set(e.sitzung, s);
+        }
+        s.start = e.zeit; // Liste ist neueste zuerst, also wird start immer früher
+        if (e.art === "aufruf") s.seiten++;
+        if (e.art === "klick") s.klicks++;
+        if (e.auto_id) s.autos.add(e.auto_id);
+        if (istFremd(e.herkunft)) s.herkunft = e.herkunft;
+        if (e.art === "verlassen") s.sekunden += parseInt(e.details, 10) || 0;
+    }
+
+    const aufrufe = ereignisse.filter((e) => e.art === "aufruf");
+    const aufrufeHeute = aufrufe.filter((e) => tagVon(e.zeit) === heute);
+    return {
+        kacheln: {
+            online: onlineListe().length,
+            heute: aufrufeHeute.length,
+            besucherHeute: new Set(aufrufeHeute.map((e) => e.besucher_id || e.ip)).size,
+            aufrufe: aufrufe.length,
+            besucher: new Set(aufrufe.map((e) => e.besucher_id || e.ip)).size,
+            ips: new Set(ereignisse.map((e) => e.ip)).size,
+            klicks: ereignisse.filter((e) => e.art === "klick").length,
+        },
+        tage: tage.map((t) => ({ tag: t.tag, aufrufe: t.aufrufe, besucher: t.besucher.size })),
+        autos: zaehlen((e) => e.auto_id && e.art === "aufruf", (e) => e.auto_id),
+        seiten: zaehlen((e) => e.art === "aufruf", (e) => (e.seite || "").split("?")[0] || "/"),
+        geraete: zaehlen((e) => e.art === "aufruf", (e) => (e.geraet || "Unbekannt").split(" · ")[0]),
+        browser: zaehlen((e) => e.art === "aufruf", (e) => (e.geraet || "").split(" · ")[2]),
+        ips: zaehlen((e) => e.art === "aufruf", (e) => e.ip),
+        herkunft: zaehlen((e) => e.art === "aufruf" && istFremd(e.herkunft), (e) => { try { return new URL(e.herkunft).hostname; } catch { return null; } }),
+        sitzungen: [...sitzungen.values()].slice(0, 150).map((s) => ({ ...s, autos: [...s.autos] })),
+        letzte: ereignisse.filter((e) => ARTEN.includes(e.art)).slice(0, 100),
+        online: onlineListe(),
+    };
+}
+
+async function sitzungHolen(id) {
+    if (pool) {
+        const [zeilen] = await pool.query("SELECT * FROM besuche WHERE sitzung = ? ORDER BY id ASC LIMIT 1000", [id]);
+        return zeilen;
+    }
+    return speicher.filter((e) => e.sitzung === id);
 }
 
 function zeitSchweiz(datum) {
     return new Date(datum).toLocaleString("de-CH", { timeZone: "Europe/Zurich" });
 }
 
-async function adminSeite(res) {
-    const s = await statistikHolen();
-    const liste = (eintraege) => eintraege.length
-        ? eintraege.map((e) => `<tr><td>${esc(e.wert)}</td><td class="zahl">${e.anzahl}</td></tr>`).join("")
-        : '<tr><td colspan="2" class="leer">Noch keine Daten</td></tr>';
-    const zeilen = s.letzte.map((b) => `
-        <tr class="${b.art === "klick" ? "klick" : ""}">
-            <td>${esc(zeitSchweiz(b.zeit))}</td>
-            <td>${b.art === "klick" ? "🖱️ Klick" : "👁️ Aufruf"}</td>
-            <td class="ip">${esc(b.ip)}</td>
-            <td>${esc(b.seite)}</td>
-            <td><strong>${esc(b.auto_id)}</strong></td>
-            <td>${esc(b.bildschirm)}</td>
-            <td>${esc(b.zeitzone)}</td>
-            <td class="klein">${esc(b.herkunft)}</td>
-            <td class="klein">${esc(b.browser)}</td>
-        </tr>`).join("");
-
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(`<!DOCTYPE html>
-<html lang="de"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="refresh" content="15">
-<title>Besucher-Statistik – VALTERRA Garage</title>
-<style>
-  body { background:#0b0b0b; color:#eee; font-family: Montserrat, system-ui, sans-serif; margin:0; padding:24px; }
-  h1 { color:#d4af37; margin:0 0 4px; } h2 { color:#d4af37; font-size:1.1rem; margin:28px 0 10px; }
-  .hinweis { color:#999; font-size:.85rem; margin:0 0 20px; }
-  .kacheln { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
-  .kachel { background:#151515; border:1px solid #3a3020; border-radius:10px; padding:16px; }
-  .kachel b { display:block; font-size:2rem; color:#d4af37; } .kachel span { color:#aaa; font-size:.85rem; }
-  .zwei { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:20px; }
-  table { width:100%; border-collapse:collapse; font-size:.85rem; background:#121212; }
-  th, td { text-align:left; padding:7px 9px; border-bottom:1px solid #222; vertical-align:top; }
-  th { color:#d4af37; background:#181818; position:sticky; top:0; }
-  .zahl { text-align:right; } .leer { color:#777; }
-  .ip { font-family: ui-monospace, monospace; color:#9fd3ff; }
-  .klein { color:#888; font-size:.75rem; max-width:260px; word-break:break-all; }
-  tr.klick td { background:#1d1808; }
-  .tabelle { overflow-x:auto; max-height:70vh; overflow-y:auto; border:1px solid #222; border-radius:8px; }
-  a { color:#d4af37; }
-</style></head><body>
-<h1>Besucher-Statistik</h1>
-<p class="hinweis">Aktualisiert sich alle 15 Sekunden · Zeiten in Schweizer Zeit · <a href="/admin/export.csv">Als CSV herunterladen</a></p>
-<div class="kacheln">
-  <div class="kachel"><b>${s.gesamt}</b><span>Seitenaufrufe gesamt</span></div>
-  <div class="kachel"><b>${s.heute}</b><span>Aufrufe heute</span></div>
-  <div class="kachel"><b>${s.ips}</b><span>Verschiedene IP-Adressen</span></div>
-  <div class="kachel"><b>${s.klicks}</b><span>Klicks auf Autos</span></div>
-</div>
-<div class="zwei">
-  <div><h2>Meistgeklickte Autos</h2><table><tr><th>Auto</th><th class="zahl">Klicks</th></tr>${liste(s.autos)}</table></div>
-  <div><h2>Aktivste IP-Adressen</h2><table><tr><th>IP</th><th class="zahl">Einträge</th></tr>${liste(s.topIps)}</table></div>
-</div>
-<h2>Letzte 300 Ereignisse</h2>
-<div class="tabelle"><table>
-<tr><th>Zeit</th><th>Art</th><th>IP</th><th>Seite</th><th>Auto</th><th>Bildschirm</th><th>Zeitzone</th><th>Kam von</th><th>Browser</th></tr>
-${zeilen || '<tr><td colspan="9" class="leer">Noch keine Besuche</td></tr>'}
-</table></div>
-</body></html>`);
-}
-
 async function csvExport(res) {
     const zeilen = pool ? (await pool.query("SELECT * FROM besuche ORDER BY id DESC"))[0] : [...speicher].reverse();
-    const felder = ["zeit", "art", "ip", "seite", "auto_id", "bildschirm", "zeitzone", "sprache", "herkunft", "browser"];
+    const felder = ["zeit", "art", "ip", "besucher_id", "sitzung", "seite", "titel", "auto_id", "details", "geraet", "bildschirm", "zeitzone", "sprache", "herkunft", "browser"];
     const zelle = (w) => {
         let t = w instanceof Date ? zeitSchweiz(w) : String(w ?? "");
         if (/^[=+\-@]/.test(t)) t = "'" + t; // schützt vor Formeln in Excel
@@ -310,36 +416,53 @@ const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, "http://localhost");
         let pfad = decodeURIComponent(url.pathname);
 
-        // Statistik (mit Passwort)
-        if (pfad === "/admin" || pfad === "/admin/" || pfad === "/admin/export.csv") {
+        // Admin-Bereich (mit Passwort)
+        if (pfad === "/admin" || pfad.startsWith("/admin/")) {
             if (!ADMIN_PASSWORD) {
                 res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
                 return res.end("Die Statistik ist aus. Setze in Railway die Variable ADMIN_PASSWORD.");
             }
             if (!passwortRichtig(req)) {
                 res.writeHead(401, { "WWW-Authenticate": 'Basic realm="VALTERRA Statistik", charset="UTF-8"', "Content-Type": "text/plain; charset=utf-8" });
-                return res.end("Passwort nötig.");
+                return res.end("Passwort nötig. Benutzername: admin");
             }
-            return pfad.endsWith(".csv") ? csvExport(res) : adminSeite(res);
+            if (pfad === "/admin" || pfad === "/admin/") return dateiSenden(req, res, path.join(ROOT, "admin", "index.html"));
+            if (pfad === "/admin/api/uebersicht") return json(res, await uebersicht());
+            if (pfad === "/admin/api/sitzung") return json(res, await sitzungHolen(url.searchParams.get("id") || ""));
+            if (pfad === "/admin/export.csv") return csvExport(res);
+            if (pfad === "/admin/live") {
+                res.writeHead(200, {
+                    "Content-Type": "text/event-stream",
+                    "Cache-Control": "no-cache, no-transform",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                });
+                res.write(`event: online\ndata: ${JSON.stringify(onlineListe())}\n\n`);
+                zuschauer.add(res);
+                req.on("close", () => zuschauer.delete(res));
+                return;
+            }
+            return nichtGefunden(res);
         }
 
-        // Klicks und Zusatzinfos aus dem Browser (JS/tracking.js)
+        // Ereignisse aus dem Browser der Besucher (JS/tracking.js)
         if (pfad === "/api/ereignis" && req.method === "POST") {
-            const daten = await bodyLesen(req);
-            const art = daten.art === "klick" ? "klick" : "info";
-            await besuchSpeichern({
-                art,
-                ip: ipVon(req),
-                seite: daten.seite,
-                auto_id: daten.auto,
-                herkunft: daten.herkunft,
-                browser: req.headers["user-agent"],
-                sprache: daten.sprache,
-                bildschirm: daten.bildschirm,
-                zeitzone: daten.zeitzone,
-            });
+            const d = await bodyLesen(req);
+            const ip = ipVon(req);
             res.writeHead(204);
-            return res.end();
+            res.end();
+            if (zuViele(ip)) return;
+            const ua = req.headers["user-agent"];
+            const e = {
+                art: d.art, ip, besucher_id: d.besucher, sitzung: d.sitzung, seite: d.seite, titel: d.titel,
+                auto_id: d.auto, details: d.details, herkunft: d.herkunft, browser: ua, geraet: geraetErkennen(ua),
+                sprache: d.sprache, bildschirm: d.bildschirm, zeitzone: d.zeitzone,
+            };
+            onlineAktualisieren(e);
+            if (!ARTEN.includes(d.art)) return; // "ping" zählt nur für "gerade online"
+            const gespeichert = await ereignisSpeichern(e);
+            liveSenden("ereignis", gespeichert);
+            return;
         }
 
         if (req.method !== "GET" && req.method !== "HEAD") {
@@ -353,19 +476,6 @@ const server = http.createServer(async (req, res) => {
         if (GESPERRT.includes(erstesStueck)) return nichtGefunden(res);
         const datei = path.join(ROOT, path.normalize(pfad));
         if (!datei.startsWith(ROOT + path.sep)) return nichtGefunden(res);
-
-        // Jeden Aufruf einer HTML-Seite speichern
-        if (datei.endsWith(".html") && fs.existsSync(datei)) {
-            besuchSpeichern({
-                art: "aufruf",
-                ip: ipVon(req),
-                seite: pfad + url.search,
-                auto_id: url.searchParams.get("id"),
-                herkunft: req.headers.referer,
-                browser: req.headers["user-agent"],
-                sprache: req.headers["accept-language"],
-            });
-        }
         dateiSenden(req, res, datei);
     } catch (fehler) {
         console.log("Fehler:", fehler);
